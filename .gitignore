@@ -1,0 +1,9 @@
+# Build outputs from PC tests
+pc_tests/calc
+*.dSYM/
+
+# Editor settings
+.vscode/
+
+# macOS
+.DS_Store

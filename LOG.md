@@ -11,3 +11,11 @@
 Decision: use 2400 baud in the simulator.
 Lesson: a short test message was not enough to find the problem. Corrupted data could still look like a valid expression, so the link needs error detection.
     - File: `board_a/board_a.ino`, `board_b/board_b.ino`
+
+## 12/25
+- Developed the expression evaluator on the laptop first, so it can be tested quickly and separately from the communication link. It will be copied into board B once it passes tests.
+    - File: `pc_tests/calc.cpp` 
+- 15 hand-written tests pass. Random test against Python (script written with Claude): 1000 expressions, 1000 passed, 0 failed, error case(division by zero, sqrt of a negative number).
+    - File: `pc_tests/random_test.py`
+- Moved the evaluator into board B. End-to-end in Tinkercad: -sqrt(2+4.25*8) → -6.0. Long input is rejected instead of cut, because a cut expression can still be valid and give a wrong answer. Memory per nesting level measured with simavr (with Claude's help): about 26 bytes, so depth is limited to 20.
+    - File: `board_a/board_a.ino`, `board_b/board_b.ino`
