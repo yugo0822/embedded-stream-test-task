@@ -19,3 +19,17 @@ Lesson: a short test message was not enough to find the problem. Corrupted data 
     - File: `pc_tests/random_test.py`
 - Moved the evaluator into board B. End-to-end in Tinkercad: -sqrt(2+4.25*8) → -6.0. Long input is rejected instead of cut, because a cut expression can still be valid and give a wrong answer. Memory per nesting level measured with simavr (with Claude's help): about 26 bytes, so depth is limited to 20.
     - File: `board_a/board_a.ino`, `board_b/board_b.ino`
+
+## 12/26 — Framing and CRC
+- Frame format: `$<seq>:<text>#<CRC16>\n`. Used `#` instead of `*`, because `*` is multiplication.
+- Damaged frames are dropped. A will resend after a timeout (next step).
+- Results: 2400 baud 10/10 correct. 4800 baud: 1 correct, 4 dropped, 0 wrong.
+
+## 12/27　— Retry and a lost-character bug
+- A now waits up to 1 s for a reply with the same sequence number, and resends up to 5 times.
+- Tests passed: damaged frame is resent and answered on attempt 2; with a wire removed, A gives up after 5 tries.
+- Bug: sending "1+2=3*4=5-1=" gave "3*45-11+2" = 126, a wrong answer with no warning.
+  The '=' characters were lost between the PC and A, before A adds the CRC.
+  Cause: SoftwareSerial pauses other work while sending, and at 9600 baud too many PC characters arrived.
+- Fix: lowered the PC link from 9600 to 2400 baud (same speed as the A–B link),
+  so only about 1 character arrives while A sends one. All tests pass, including several expressions sent at once.

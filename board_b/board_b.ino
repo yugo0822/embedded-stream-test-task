@@ -1,9 +1,9 @@
 #include <SoftwareSerial.h>
 SoftwareSerial toA(2, 3);   // receive on pin 2, send on pin 3
 
-char buf[64];
-int len = 0;
-bool tooLong = false;
+char frame[80];             
+int flen = 0;
+bool inFrame = false;
 
 // ===== paste from calc.cpp: from "const char* s;" to the end of evaluate() =====
 const char* s;        // the expression
@@ -135,6 +135,48 @@ double evaluate(const char* text) {
   return value;
 }
 
+// CRC-16/CCITT, start value 0xFFFF (the check CCSDS uses for spacecraft frames)
+uint16_t crc16(const char* data, int n) {
+  uint16_t crc = 0xFFFF;
+  for (int i = 0; i < n; i++) {
+    uint16_t b = (unsigned char)data[i];
+    crc ^= b << 8;                       // mix the next character into the top 8 bits
+    for (int bit = 0; bit < 8; bit++) {  // then process those 8 bits one by one
+      if (crc & 0x8000) {
+        crc = (crc << 1) ^ 0x1021;
+      } else {
+        crc = crc << 1;
+      }
+    }
+  }
+  return crc;
+}
+
+// Checks a frame like "3:1+2#89EA" ('$' and '\n' already removed).
+// Returns the text ("1+2"), or NULL if the frame is damaged.
+char* checkFrame(char* f) {
+  char* hash = strrchr(f, '#');          // the last '#'
+  if (hash == NULL || strlen(hash + 1) != 4) {
+    return NULL;                         // no CRC
+  }
+  char* end;
+  long received = strtol(hash + 1, &end, 16);
+  if (*end != '\0') {
+    return NULL;                         // CRC is not 4 hex digits
+  }
+  uint16_t computed = crc16(f, hash - f);
+  if (computed != received) {
+    return NULL;                         // CRC does not match
+  }
+  if (f[0] < '0' || f[0] > '9' || f[1] != ':') {
+    return NULL;                         // bad header
+  }
+  *hash = '\0';                          // cut the text at '#'
+  return f + 2;
+}
+
+
+// ===== paste from frame.cpp: crc16() and checkFrame() =====
 // Writes the result as text: up to 4 decimals, trailing zeros removed (-6.0, 4.25, 0.3333)
 void formatResult(double value, char* out) {
   dtostrf(value, 1, 4, out);   // "-6.0000"
@@ -145,8 +187,35 @@ void formatResult(double value, char* out) {
   out[n] = '\0';
 }
 
+// Sends "$<seq>:<text>#<CRC>\n" to A
+void sendFrame(char seq, const char* text) {
+  char body[60];
+  snprintf(body, sizeof(body), "%c:%s", seq, text);
+  char crcText[5];
+  snprintf(crcText, sizeof(crcText), "%04X", crc16(body, strlen(body)));
+  toA.print('$');
+  toA.print(body);
+  toA.print('#');
+  toA.print(crcText);
+  toA.print('\n');
+}
+
+// Evaluates the expression and replies with the same sequence number
+void reply(char seq, const char* expression) {
+  double value = evaluate(expression);
+  if (error != NULL) {
+    char msg[16];
+    snprintf(msg, sizeof(msg), "ERR %s", error);
+    sendFrame(seq, msg);
+  } else {
+    char out[48];
+    formatResult(value, out);
+    sendFrame(seq, out);
+  }
+}
+
 void setup() {
-  Serial.begin(9600);          // PC (for debugging)
+  Serial.begin(2400);          // PC (for debugging)
   toA.begin(2400);             // board A
   Serial.println("B ready");
 }
@@ -154,30 +223,31 @@ void setup() {
 void loop() {
   if (toA.available() > 0) {
     char c = toA.read();
-    if (c == '\n') {
-      buf[len] = '\0';
-      Serial.println(buf);     // show what arrived
-      if (tooLong) {
-        toA.print("ERR LONG");
+    if (c == '$') {                 // start of a frame (also recovers after noise)
+      inFrame = true;
+      flen = 0;
+    } else if (!inFrame) {
+      // outside a frame: ignore
+    } else if (c == '\n') {         // end of a frame
+      frame[flen] = '\0';
+      inFrame = false;
+      char* expression = checkFrame(frame);
+      if (expression == NULL) {
+        Serial.println("damaged frame: ignored");
       } else {
-        double value = evaluate(buf);
-        if (error != NULL) {
-          toA.print("ERR ");
-          toA.print(error);
-        } else {
-          char out[48];
-          formatResult(value, out);
-          toA.print(out);
-        }
+        char seq = frame[0];
+        Serial.print("seq ");
+        Serial.print(seq);
+        Serial.print(": ");
+        Serial.println(expression);
+        reply(seq, expression);
       }
-      toA.print('\n');
-      len = 0;
-      tooLong = false;
-    } else if (len < 63) {
-      buf[len] = c;
-      len++;
+    } else if (flen < 79) {
+      frame[flen] = c;
+      flen++;
     } else {
-      tooLong = true;          // too long: don't cut it, report an error
+      inFrame = false;              // too long: drop it
+      Serial.println("frame too long: ignored");
     }
   }
 }

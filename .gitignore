@@ -1,5 +1,6 @@
 # Build outputs from PC tests
 pc_tests/calc
+pc_tests/frame
 *.dSYM/
 
 # Editor settings
