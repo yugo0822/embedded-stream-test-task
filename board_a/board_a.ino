@@ -19,7 +19,20 @@ bool inFrame = false;
 
 char seq = '0';             // sequence number: '0' to '9', then back to '0'
 
-// ===== paste from frame.cpp: crc16() and checkFrame() =====
+// Test mode: type "?=" to send TEST_EXPR TEST_RUNS times and count the results
+const char* TEST_EXPR = "-sqrt(2+4.25*8)";
+const char* TEST_ANSWER = "-6.0";
+const int TEST_RUNS = 100;
+const int DAMAGE_PERCENT = 20;  // share of test sends that get one bit flipped after the CRC (0 = none)
+bool testing = false;
+int testLeft = 0;
+int testFirstTry = 0;       // correct on the first send
+int testRetried = 0;        // correct after one or more resends
+int testErrReply = 0;       // an ERR reply: B noticed the expression was bad
+int testWrong = 0;          // a number that is not TEST_ANSWER: a silent wrong answer
+int testDamaged = 0;        // sends damaged on purpose
+int testGaveUp = 0;         // no valid reply after MAX_ATTEMPTS sends
+
 // CRC-16/CCITT, start value 0xFFFF (the check CCSDS uses for spacecraft frames)
 uint16_t crc16(const char* data, int n) {
   uint16_t crc = 0xFFFF;
@@ -49,7 +62,7 @@ char* checkFrame(char* f) {
   if (*end != '\0') {
     return NULL;                         // CRC is not 4 hex digits
   }
-  uint16_t computed = crc16(f, hash - f);
+  uint16_t computed = crc16(f, hash - f);   // characters before '#'
   if (computed != received) {
     return NULL;                         // CRC does not match
   }
@@ -69,6 +82,14 @@ void sendFrame(bool damage) {
   snprintf(crcText, sizeof(crcText), "%04X", crc16(body, strlen(body)));
   if (damage && body[2] != '\0') {
     body[2] ^= 0x01;        // flip the lowest bit of the first character: '1' -> '0'
+  }
+  if (testing && random(100) < DAMAGE_PERCENT) {
+    int textLen = strlen(body) - 2;          // characters after "<seq>:"
+    if (textLen > 0) {
+      int i = 2 + random(textLen);           // a random character of the text
+      body[i] ^= 1 << random(8);             // flip one random bit of it
+      testDamaged++;
+    }
   }
   Serial.print("sent $");
   Serial.print(body);
@@ -102,19 +123,53 @@ void finish() {
 }
 
 void setup() {
-  Serial.begin(2400);       // PC
+  Serial.begin(2400);       // PC (same speed as the link, so no characters are lost while A sends)
   toB.begin(2400);          // board B
+  randomSeed(1);            // same damage pattern every run, so settings can be compared
   Serial.println("A ready");
 }
 
 void loop() {
-  // 1. Expression from the PC. While waiting, new input stays in the Serial buffer.
-  if (!waiting && Serial.available() > 0) {
+  // 0. Test mode: start the next run, or print the summary when all runs are done
+  if (testing && !waiting) {
+    if (testLeft > 0) {
+      testLeft--;
+      startNew(TEST_EXPR, false);
+    } else {
+      testing = false;
+      Serial.print("TEST DONE: first try ");
+      Serial.print(testFirstTry);
+      Serial.print(", after retry ");
+      Serial.print(testRetried);
+      Serial.print(", ERR reply ");
+      Serial.print(testErrReply);
+      Serial.print(", wrong number ");
+      Serial.print(testWrong);
+      Serial.print(", gave up ");
+      Serial.print(testGaveUp);
+      Serial.print("  (damaged sends: ");
+      Serial.print(testDamaged);
+      Serial.println(")");
+    }
+  }
+
+  // 1. Expression from the PC. While waiting or testing, new input stays in the Serial buffer.
+  if (!waiting && !testing && Serial.available() > 0) {
     char c = Serial.read();
     if (c == '=' || c == '\n') {
       line[len] = '\0';
       if (tooLong) {
         Serial.println("ERR LONG (max 63 characters)");
+      } else if (line[0] == '?') {   // "?=": start the test run
+        testing = true;
+        testLeft = TEST_RUNS;
+        testFirstTry = 0;
+        testRetried = 0;
+        testErrReply = 0;
+        testWrong = 0;
+        testGaveUp = 0;
+        testDamaged = 0;
+        Serial.println("TEST START");
       } else if (line[0] == '!') {
         startNew(line + 1, true);   // "!1+2=": damage the first send only (test)
       } else {
@@ -158,6 +213,19 @@ void loop() {
         Serial.print("  (attempt ");
         Serial.print(attempts);
         Serial.println(")");
+        if (testing) {
+          if (strcmp(text, TEST_ANSWER) == 0) {
+            if (attempts == 1) {
+              testFirstTry++;
+            } else {
+              testRetried++;
+            }
+          } else if (strncmp(text, "ERR", 3) == 0) {
+            testErrReply++;
+          } else {
+            testWrong++;
+          }
+        }
         finish();
       }
     } else if (flen < 79) {
@@ -177,6 +245,9 @@ void loop() {
       Serial.print("ERR TIMEOUT (max ");
       Serial.print(MAX_ATTEMPTS);
       Serial.println(" attempts)");
+      if (testing) {
+        testGaveUp++;
+      }
       finish();
     }
   }

@@ -5,7 +5,6 @@ char frame[80];
 int flen = 0;
 bool inFrame = false;
 
-// ===== paste from calc.cpp: from "const char* s;" to the end of evaluate() =====
 const char* s;        // the expression
 int pos;              // where we are reading now
 const char* error;    // NULL = no error, otherwise a short code
@@ -135,6 +134,7 @@ double evaluate(const char* text) {
   return value;
 }
 
+// ===== Frame check (same code as pc_tests/frame.cpp) =====
 // CRC-16/CCITT, start value 0xFFFF (the check CCSDS uses for spacecraft frames)
 uint16_t crc16(const char* data, int n) {
   uint16_t crc = 0xFFFF;
@@ -176,7 +176,6 @@ char* checkFrame(char* f) {
 }
 
 
-// ===== paste from frame.cpp: crc16() and checkFrame() =====
 // Writes the result as text: up to 4 decimals, trailing zeros removed (-6.0, 4.25, 0.3333)
 void formatResult(double value, char* out) {
   dtostrf(value, 1, 4, out);   // "-6.0000"
