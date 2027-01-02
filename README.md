@@ -122,7 +122,7 @@ Full reasoning, the options considered and all test results are in the design do
 | `pc_tests/frame.cpp` | CRC-16 and frame checker with tests, for the PC |
 | `pc_tests/random_test.py` | 1,000 random expressions compared with Python |
 | `pc_tests/checksum_compare.py` | How often sum, XOR, CRC-8 and CRC-16 miss damaged messages |
-| `images/circut.png` | Wiring in Tinkercad |
+| `images/circuit.png` | Wiring in Tinkercad |
 | `LOG.md` | Daily progress log |
 
 ## Use of LLMs
